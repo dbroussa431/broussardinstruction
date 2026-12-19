@@ -1,304 +1,227 @@
 /**
- * BSA PayPal Cloud Functions
+ * functions/index.js — ALL BSA Cloud Functions in one place
  * =============================================================
- * Replaces the previous TEST stubs with REAL PayPal REST API calls.
+ *  checkInactiveStudents  (daily)  7 / 14 / 30-day MailerLite reminders
+ *  sendManualEmail        (admin)  the "Log 7-day / 14-day / 30-day" button
+ *  + the login, enrollment-form and PayPal functions from
+ *    payment-functions-index-new.js (keep that file in this folder)
  *
- * What changed vs. the old stubs:
- *   - createPayPalOrder  : was returning a fake "TEST_..." id.
- *                          Now creates a REAL PayPal order for the course price.
- *   - capturePayPalOrder : was returning a hardcoded "BSA-TEST-1234" and a
- *                          fake "emailSent: true".
- *                          Now captures the REAL payment, generates a real
- *                          access code (same format as the admin dashboard),
- *                          writes a real `portalStudents` record (same shape
- *                          as the admin "Add Student"), and returns the code
- *                          so the page can show it to the buyer immediately.
+ * What changed in the email functions:
+ *  - The MailerLite key is no longer written in the code. It's a Firebase
+ *    secret (MAILERLITE_API_KEY), set once with:
+ *        firebase functions:secrets:set MAILERLITE_API_KEY
+ *  - sendManualEmail only works for YOUR signed-in admin account, only from
+ *    your website, and it takes the email/name from the student's record
+ *    (not from whoever sends the request). Before, anyone on the internet
+ *    could use it to add any email address to your MailerLite lists.
+ *  - Reminders skip students who are locked or have finished the course
+ *    (matches "Completed – No Email Needed" on your dashboard).
  *
- * IMPORTANT — student gets their code ON SCREEN right after paying. No email
- * dependency. (Email delivery can be added later once we have the
- * sendManualEmail function source; on-screen delivery works on its own.)
- *
- * The admin dashboard is untouched and still works as your manual fallback.
- * =============================================================
- *
- * BEFORE THIS WORKS — you must do three things (instructions at the bottom):
- *   1. Set PayPal API credentials as Firebase secrets.
- *   2. Choose sandbox vs. live with PAYPAL_LIVE below.
- *   3. Deploy:  firebase deploy --only functions
+ * Deploy ONLY by name, never a plain "firebase deploy":
+ *   firebase deploy --only functions:sendManualEmail,functions:checkInactiveStudents
+ *   firebase deploy --only functions:studentLogin,functions:submitPurchaseRequest
  * =============================================================
  */
 
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 
-// ── Firestore (admin SDK) ─────────────────────────────────────────────
-admin.initializeApp();
+if (!admin.apps.length) admin.initializeApp();
 const db = admin.firestore();
 
-// ── PayPal credentials (stored as Firebase secrets, never in code) ────
-const PAYPAL_CLIENT_ID = defineSecret("PAYPAL_CLIENT_ID");
-const PAYPAL_SECRET = defineSecret("PAYPAL_SECRET");
+// Node 18+ has fetch built in; older runtimes fall back to node-fetch.
+const fetchFn = globalThis.fetch
+  ? (...args) => globalThis.fetch(...args)
+  : (...args) => import("node-fetch").then(({ default: f }) => f(...args));
 
-// ── Settings ──────────────────────────────────────────────────────────
-// Flip to true ONLY after you've tested in sandbox and are ready for real money.
-const PAYPAL_LIVE = false;
-const PAYPAL_BASE = PAYPAL_LIVE
-  ? "https://api-m.paypal.com"
-  : "https://api-m.sandbox.paypal.com";
+// =========================
+// SETTINGS
+// =========================
+const MAILERLITE_API_KEY = defineSecret("MAILERLITE_API_KEY");
 
-const COURSE_PRICE = "150.00";          // must be a string with 2 decimals
-const COURSE_CURRENCY = "USD";
-const COURSE_NAME = "Broussard Shooting Academy";
+const ADMIN_UID = "k04FGM8OebYeWOoIwSTzVWBH4xF2";
 
 const ALLOWED_ORIGINS = [
   "https://broussardshootingacademy.com",
   "https://www.broussardshootingacademy.com",
 ];
 
-// ── Helpers ───────────────────────────────────────────────────────────
+// Number of lessons in the course (same as the Firestore rules).
+const TOTAL_LESSONS = 8;
 
-// Access code in the EXACT format the admin dashboard uses:
-//   BSA-{TIER}-{NAME4}-{1234}   e.g. BSA-FULL-JOHN-4821
-function generateAccessCode(tier = "FULL", name = "") {
-  const prefix = `BSA-${tier}`;
-  const cleanName =
-    (name || "STUDENT").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) ||
-    "STUD";
-  const random = Math.floor(1000 + Math.random() * 9000);
-  return `${prefix}-${cleanName}-${random}`;
+// MailerLite group IDs (not secret).
+const GROUPS = {
+  "7-day": "184368290705966860",
+  "14-day": "184368308185728506",
+  "30-day": "184368324694509540",
+};
+
+// =========================
+// HELPERS
+// =========================
+function toDate(v) {
+  if (!v) return null;
+  if (typeof v.toDate === "function") return v.toDate();
+  const d = new Date(v);
+  return isNaN(d) ? null : d;
 }
 
-// Get a short-lived PayPal OAuth token using your REST credentials.
-async function getPayPalAccessToken() {
-  const auth = Buffer.from(
-    `${PAYPAL_CLIENT_ID.value()}:${PAYPAL_SECRET.value()}`
-  ).toString("base64");
+function courseFinished(data) {
+  const done = Array.isArray(data.completedLessons)
+    ? new Set(data.completedLessons.map(Number)).size
+    : 0;
+  return done >= TOTAL_LESSONS ||
+    String(data.finalEvaluationStatus || "").toLowerCase() === "passed";
+}
 
-  const resp = await fetch(`${PAYPAL_BASE}/v1/oauth2/token`, {
+function isLocked(data) {
+  return String(data.status || data.portalStatus || "active").toLowerCase() !== "active";
+}
+
+async function addToMailerLiteGroup(email, name, type) {
+  const groupId = GROUPS[type];
+  if (!groupId) throw new Error(`Invalid email type: ${type}`);
+
+  const response = await fetchFn("https://connect.mailerlite.com/api/subscribers", {
     method: "POST",
     headers: {
-      Authorization: `Basic ${auth}`,
-      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Authorization: `Bearer ${MAILERLITE_API_KEY.value()}`,
     },
-    body: "grant_type=client_credentials",
+    body: JSON.stringify({
+      email,
+      fields: { name: name || "" },
+      groups: [groupId],
+    }),
   });
 
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`PayPal auth failed (${resp.status}): ${text}`);
+  let data = {};
+  try { data = await response.json(); } catch { /* empty body */ }
+
+  if (!response.ok) {
+    // Log the error details, but never the key.
+    throw new Error(`MailerLite API error ${response.status}: ${JSON.stringify(data)}`);
   }
-  const data = await resp.json();
-  return data.access_token;
+  return data;
 }
 
-// Build the full student record — identical shape to admin.js "Add Student",
-// plus provenance fields so you can see it came from automated PayPal.
-function buildStudentRecord({ name, email, accessCode, orderId, captureId }) {
-  const now = admin.firestore.FieldValue.serverTimestamp();
-  return {
-    name: name || "",
-    email: (email || "").trim().toLowerCase(),
-    course: COURSE_NAME,
-    price: Number(COURSE_PRICE),
-    paymentMethod: "PayPal",
-    paymentStatus: "paid",
-    paid: true,
-    portalStatus: "active",
-    status: "active",
-    accessCode,
-    createdAt: now,
-    updatedAt: now,
-    completedLessons: [],
-    progress: {},
-    totalQuizTimeSeconds: 0,
-    lastLoginAt: null,
-    lastEmailType: null,
-    lastEmailSentAt: null,
-    lastEmail7At: null,
-    lastEmail14At: null,
-    lastEmail30At: null,
-    inactiveEmailSent7: false,
-    inactiveEmailSent14: false,
-    inactiveEmailSent30: false,
-    // provenance (lets you tell auto sign-ups apart from manual ones)
-    source: "paypal-auto",
-    paypalOrderId: orderId || null,
-    paypalCaptureId: captureId || null,
-  };
-}
+// =========================
+// DAILY REMINDERS
+// =========================
+exports.checkInactiveStudents = onSchedule(
+  { schedule: "every 24 hours", timeZone: "America/Chicago", secrets: [MAILERLITE_API_KEY] },
+  async () => {
+    const snapshot = await db.collection("portalStudents").get();
+    const now = Date.now();
 
-// =====================================================================
-// CREATE PAYPAL ORDER
-// Called by the PayPal SDK buttons on the purchase page to start checkout.
-// =====================================================================
-exports.createPayPalOrder = onRequest(
-  { cors: ALLOWED_ORIGINS, secrets: [PAYPAL_CLIENT_ID, PAYPAL_SECRET] },
-  async (req, res) => {
-    if (req.method !== "POST") {
-      return res.status(405).json({ error: "Method not allowed" });
-    }
+    for (const docSnap of snapshot.docs) {
+      const data = docSnap.data() || {};
 
-    try {
-      const token = await getPayPalAccessToken();
+      if (!data.email) continue;
+      if (isLocked(data)) continue;          // deactivated / not approved
+      if (courseFinished(data)) continue;    // finished — no reminder needed
 
-      const orderResp = await fetch(`${PAYPAL_BASE}/v2/checkout/orders`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          intent: "CAPTURE",
-          purchase_units: [
-            {
-              description: COURSE_NAME,
-              amount: {
-                currency_code: COURSE_CURRENCY,
-                value: COURSE_PRICE,
-              },
-            },
-          ],
-        }),
-      });
-
-      const order = await orderResp.json();
-      if (!orderResp.ok) {
-        console.error("Create order failed:", order);
-        return res.status(502).json({ error: "Could not create PayPal order." });
-      }
-
-      return res.json({ orderID: order.id });
-    } catch (err) {
-      console.error("createPayPalOrder error:", err);
-      return res.status(500).json({ error: "Failed to create order." });
-    }
-  }
-);
-
-// =====================================================================
-// CAPTURE PAYPAL ORDER
-// Called after the buyer approves. Captures the money, then provisions
-// the student: real access code + real portalStudents record.
-// =====================================================================
-exports.capturePayPalOrder = onRequest(
-  { cors: ALLOWED_ORIGINS, secrets: [PAYPAL_CLIENT_ID, PAYPAL_SECRET] },
-  async (req, res) => {
-    if (req.method !== "POST") {
-      return res.status(405).json({ error: "Method not allowed" });
-    }
-
-    try {
-      const { orderID } = req.body || {};
-      if (!orderID) {
-        return res.status(400).json({ error: "Missing orderID." });
-      }
-
-      // ── Idempotency: if we already provisioned this order, return its code.
-      // Prevents duplicate students / duplicate codes on retries or refreshes.
-      const existing = await db
-        .collection("portalStudents")
-        .where("paypalOrderId", "==", orderID)
-        .limit(1)
-        .get();
-      if (!existing.empty) {
-        const doc = existing.docs[0].data();
-        return res.json({
-          success: true,
-          alreadyProcessed: true,
-          accessCode: doc.accessCode,
-        });
-      }
-
-      // ── Capture the real payment.
-      const token = await getPayPalAccessToken();
-      const capResp = await fetch(
-        `${PAYPAL_BASE}/v2/checkout/orders/${encodeURIComponent(orderID)}/capture`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        }
-      );
-
-      const capture = await capResp.json();
-      if (!capResp.ok || capture.status !== "COMPLETED") {
-        console.error("Capture failed:", capture);
-        return res
-          .status(502)
-          .json({ error: "Payment was not completed.", details: capture.status || null });
-      }
-
-      // ── Pull buyer info from the verified PayPal response (not the client).
-      const payer = capture.payer || {};
-      const payerName = [
-        payer.name?.given_name,
-        payer.name?.surname,
-      ]
+      // Last time they were actually working: login OR lesson activity.
+      const lastSeen = [toDate(data.lastLoginAt), toDate(data.lastActivityAt)]
         .filter(Boolean)
-        .join(" ")
-        .trim();
-      const payerEmail = payer.email_address || "";
-      const captureId =
-        capture.purchase_units?.[0]?.payments?.captures?.[0]?.id || null;
+        .sort((a, b) => b - a)[0];
+      if (!lastSeen) continue;
 
-      // ── Provision the student.
-      const accessCode = generateAccessCode("FULL", payerName);
-      const record = buildStudentRecord({
-        name: payerName,
-        email: payerEmail,
-        accessCode,
-        orderId: orderID,
-        captureId,
-      });
-      await db.collection("portalStudents").add(record);
+      const daysInactive = Math.floor((now - lastSeen.getTime()) / 86400000);
 
-      // Code is returned for immediate ON-SCREEN display to the buyer.
-      return res.json({
-        success: true,
-        accessCode,
-        email: payerEmail,
-        name: payerName,
+      let emailTypeToSend = null;
+      let sentFlagField = null;
+      if (daysInactive >= 30 && !data.inactiveEmailSent30) {
+        emailTypeToSend = "30-day"; sentFlagField = "inactiveEmailSent30";
+      } else if (daysInactive >= 14 && !data.inactiveEmailSent14) {
+        emailTypeToSend = "14-day"; sentFlagField = "inactiveEmailSent14";
+      } else if (daysInactive >= 7 && !data.inactiveEmailSent7) {
+        emailTypeToSend = "7-day"; sentFlagField = "inactiveEmailSent7";
+      }
+      if (!emailTypeToSend) continue;
+
+      try {
+        await addToMailerLiteGroup(data.email, data.name, emailTypeToSend);
+        const nowIso = new Date().toISOString();
+        await docSnap.ref.update({
+          [sentFlagField]: true,
+          lastEmailType: emailTypeToSend,
+          lastEmailSentAt: nowIso,
+          [`lastEmail${emailTypeToSend.split("-")[0]}At`]: nowIso,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        console.log(`Sent ${emailTypeToSend} reminder to student ${docSnap.id}`);
+      } catch (error) {
+        console.error(`Failed ${emailTypeToSend} for student ${docSnap.id}:`, error.message);
+      }
+    }
+    return null;
+  }
+);
+
+// =========================
+// MANUAL EMAIL (admin button)
+// =========================
+exports.sendManualEmail = onRequest(
+  { cors: ALLOWED_ORIGINS, secrets: [MAILERLITE_API_KEY] },
+  async (req, res) => {
+    if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+
+    // 1) Must be YOUR signed-in admin account.
+    const match = String(req.get("Authorization") || "").match(/^Bearer (.+)$/);
+    if (!match) return res.status(401).json({ error: "Please sign in to the admin dashboard." });
+    let decoded;
+    try {
+      decoded = await admin.auth().verifyIdToken(match[1]);
+    } catch {
+      return res.status(401).json({ error: "Your admin sign-in has expired. Please sign in again." });
+    }
+    if (decoded.uid !== ADMIN_UID || decoded.firebase?.sign_in_provider !== "password") {
+      return res.status(403).json({ error: "Not allowed." });
+    }
+
+    try {
+      // 2) Only a real student, and only one of the three email types.
+      const { type, studentId } = req.body || {};
+      if (!GROUPS[type]) return res.status(400).json({ error: "Invalid email type." });
+      if (typeof studentId !== "string" || !studentId || studentId.length > 128) {
+        return res.status(400).json({ error: "Missing student." });
+      }
+
+      const ref = db.collection("portalStudents").doc(studentId);
+      const snap = await ref.get();
+      if (!snap.exists) return res.status(404).json({ error: "Student not found." });
+
+      // 3) Email + name come from the student's record, not the request.
+      const s = snap.data() || {};
+      const email = String(s.email || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: "This student's email address is not valid." });
+      }
+
+      await addToMailerLiteGroup(email, s.name, type);
+
+      const nowIso = new Date().toISOString();
+      await ref.update({
+        lastEmailType: type,
+        lastEmailSentAt: nowIso,
+        [`lastEmail${type.split("-")[0]}At`]: nowIso,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
-    } catch (err) {
-      console.error("capturePayPalOrder error:", err);
-      return res.status(500).json({ error: "Capture failed." });
+
+      console.log(`Manual ${type} email for student ${studentId}`);
+      return res.json({ success: true });
+    } catch (error) {
+      console.error("Manual email error:", error.message);
+      return res.status(500).json({ error: "Could not send the email. Check the function logs." });
     }
   }
 );
 
-/* =====================================================================
-   DEPLOY INSTRUCTIONS  (run from your `functions` folder)
-   =====================================================================
-
-   1) Get your PayPal REST API credentials:
-      developer.paypal.com → Apps & Credentials
-        • "Sandbox" tab  → create/copy a Client ID + Secret for testing
-        • "Live" tab     → copy your real Client ID + Secret for production
-
-   2) Store them as Firebase secrets (you'll be prompted to paste each value):
-        firebase functions:secrets:set PAYPAL_CLIENT_ID
-        firebase functions:secrets:set PAYPAL_SECRET
-      (Start with the SANDBOX credentials while PAYPAL_LIVE = false above.)
-
-   3) Deploy:
-        firebase deploy --only functions
-
-   4) TEST in sandbox first (PAYPAL_LIVE = false):
-        - Use a PayPal sandbox buyer account to run a full payment.
-        - Confirm a new `portalStudents` record appears in Firestore with a
-          real BSA-FULL-...-#### code, paid:true, portalStatus:"active".
-        - Confirm you can log in with that email + code.
-
-   5) GO LIVE only after sandbox works:
-        - Set PAYPAL_LIVE = true above.
-        - Re-set the two secrets with your LIVE credentials (steps 2).
-        - Redeploy (step 3).
-
-   NOTE: These functions are only called when the purchase page uses PayPal
-   SDK buttons. Your current page uses a hosted payment link, which does NOT
-   call them. Once these are deployed and tested, we switch the page over to
-   the SDK buttons. Until then, nothing on your live site changes.
-   ===================================================================== */
+// =========================
+// LOGIN, ENROLLMENT FORM, PAYPAL
+// =========================
+Object.assign(exports, require("./payment-functions-index-new.js"));
