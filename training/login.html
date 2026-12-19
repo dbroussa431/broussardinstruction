@@ -1,151 +1,535 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="robots" content="noindex, nofollow">
-  <title>BSA Admin Dashboard</title>
-  <link rel="stylesheet" href="./styles.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BSA Student Portal &mdash; Login</title>
+
+  <!-- Shared styles loaded first; login-specific overrides follow inline. -->
+  <link rel="stylesheet" href="styles.css" onerror="this.remove()" />
+
   <style>
-    /* Small admin-only additions; everything else comes from styles.css */
-    .adm-hidden { display: none !important; }
-    .adm-login { max-width: 420px; margin: 40px auto; }
-    .adm-login label, .adm-form label { display: block; font-weight: 600; margin: 12px 0 6px; }
-    .adm-login input, .adm-form input, .adm-form select {
-      width: 100%; padding: 10px 12px; border: 1px solid #ccd3dc; border-radius: 8px; box-sizing: border-box;
+    /* ─── Login-scoped styles ────────────────────────────────────
+       All selectors are prefixed (.login-*) to avoid colliding with
+       shared styles.css rules. Colors use the BSA brand palette so the
+       page matches the dashboard / lesson / confirmation pages.
+    ─────────────────────────────────────────────────────────── */
+    :root{
+      --bsa-blue:#1f468c;
+      --bsa-blue-dark:#17356b;
+      --bsa-gold:#d8a62a;
+      --bsa-gold-dark:#b88918;
+      --text:#142033;
+      --muted:#68758a;
+      --line:#d9e0ec;
     }
-    .adm-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
-    .adm-form .adm-check { display: flex; gap: 8px; align-items: center; font-weight: 600; }
-    .adm-form .adm-check input { width: auto; }
-    .adm-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; font-weight: 700; }
-    .adm-ok { background: #e9f8ef; color: #166c38; }
-    .adm-warn { background: #fff6e0; color: #8a5a00; }
-    .adm-bad { background: #fff0ef; color: #9d2720; }
-    .adm-actions button { margin: 2px; padding: 4px 8px; font-size: .8rem; cursor: pointer; }
-    .adm-code { font-family: "Courier New", monospace; font-weight: 700; }
-    .adm-msg { margin-top: 12px; }
+
+    /* Page background */
+    .login-page {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Arial, Helvetica, sans-serif;
+      background: linear-gradient(180deg, #eef2f9 0%, #f7f8fc 100%);
+      color: var(--text);
+    }
+
+    /* ── Top bar (matches portal topbar gradient) ──────────────── */
+    .login-topbar {
+      width: 100%;
+      background: linear-gradient(135deg, var(--bsa-blue-dark), var(--bsa-blue));
+      color: #fff;
+      padding: clamp(12px, 2vw, 18px) clamp(16px, 3vw, 28px);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+    }
+    .login-topbar-logo-box {
+      flex-shrink: 0;
+      width: clamp(44px, 5vw, 56px);
+      height: clamp(44px, 5vw, 56px);
+      background: #fff;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+      font-weight: 900;
+      color: var(--bsa-blue);
+      letter-spacing: .5px;
+    }
+    .login-topbar-logo { width: 70%; }
+    .login-topbar-copy .login-topbar-name {
+      margin: 0;
+      font-size: clamp(14px, 2vw, 18px);
+      font-weight: 700;
+      color: #fff;
+    }
+    .login-topbar-copy .login-topbar-sub {
+      margin: 2px 0 0;
+      font-size: clamp(11px, 1.6vw, 13px);
+      opacity: 0.88;
+      color: #fff;
+    }
+
+    /* ── Centering wrapper ─────────────────────────────────────── */
+    .login-wrap {
+      min-height: calc(100vh - 80px);
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: clamp(40px, 8vh, 80px) clamp(12px, 4vw, 24px);
+    }
+
+    /* ── Login card ────────────────────────────────────────────── */
+    .login-card {
+      position: relative;
+      width: 100%;
+      max-width: 520px;
+      background: #fff;
+      border: 1px solid rgba(17, 35, 74, 0.06);
+      border-radius: 16px;
+      padding: clamp(24px, 4vw, 40px);
+      box-shadow: 0 18px 44px rgba(19, 40, 78, 0.14);
+      overflow: hidden;
+    }
+    /* gold top accent — matches the portal's premium detail */
+    .login-card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 4px;
+      background: linear-gradient(90deg, var(--bsa-gold), #efc45d);
+    }
+
+    /* ── Brand block ───────────────────────────────────────────── */
+    .login-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .login-brand-mark {
+      flex-shrink: 0;
+      width: clamp(60px, 8vw, 70px);
+      height: clamp(60px, 8vw, 70px);
+      background: linear-gradient(135deg, #ffffff, #f5f7fb);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+      font-weight: 900;
+      color: var(--bsa-blue);
+    }
+    .login-brand-mark img {
+      width: 70%;
+      filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.25));
+    }
+    .login-brand-name {
+      margin: 0;
+      font-size: clamp(18px, 2.5vw, 22px);
+      color: var(--bsa-blue-dark);
+    }
+    .login-brand-sub {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: clamp(12px, 1.8vw, 14px);
+    }
+
+    /* ── Heading & description ─────────────────────────────────── */
+    .login-heading {
+      margin: 10px 0 6px;
+      font-size: clamp(20px, 3vw, 26px);
+      color: var(--bsa-blue-dark);
+    }
+    .login-desc {
+      margin: 0 0 4px;
+      font-size: clamp(14px, 2.2vw, 15px);
+      line-height: 1.6;
+      color: #3d4f66;
+    }
+
+    /* ── Form fields ───────────────────────────────────────────── */
+    .login-field {
+      margin-top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .login-label {
+      display: block;
+      font-weight: 600;
+      color: var(--text);
+      font-size: 0.94rem;
+    }
+    .login-optional {
+      color: var(--muted);
+      font-size: 0.85em;
+      font-weight: 400;
+      margin-left: 4px;
+    }
+    .login-input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid #ccd3dc;
+      font-size: 15px;
+      color: var(--text);
+      background: #fff;
+      box-sizing: border-box;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .login-input:focus {
+      outline: none;
+      border-color: var(--bsa-blue);
+      box-shadow: 0 0 0 3px rgba(31, 70, 140, 0.18);
+    }
+    .login-input[aria-invalid="true"] {
+      border-color: #c0392b;
+      box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.12);
+    }
+    .login-field-hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin: 0;
+      line-height: 1.4;
+    }
+    .login-field-error {
+      font-size: 0.82rem;
+      color: #c0392b;
+      font-weight: 600;
+      margin: 0;
+    }
+
+    /* ── Buttons ───────────────────────────────────────────────── */
+    .login-btn {
+      display: block;
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 10px;
+      border: none;
+      font-weight: 700;
+      font-size: 1rem;
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      transition: background 0.18s ease, opacity 0.18s ease, transform 0.08s ease;
+      margin-top: 20px;
+    }
+    .login-btn:focus-visible {
+      outline: 3px solid rgba(31, 70, 140, 0.45);
+      outline-offset: 2px;
+    }
+    .login-btn-gold {
+      background: var(--bsa-gold);
+      color: #1d1500;
+    }
+    .login-btn-gold:hover:not(:disabled) { background: var(--bsa-gold-dark); transform: translateY(-1px); }
+    .login-btn-gold:disabled { opacity: 0.6; cursor: not-allowed; }
+    .login-btn-blue {
+      background: var(--bsa-blue);
+      color: #fff;
+      margin-top: 14px;
+    }
+    .login-btn-blue:hover { background: var(--bsa-blue-dark); transform: translateY(-1px); }
+
+    /* ── Status message ────────────────────────────────────────── */
+    .login-msg {
+      margin-top: 14px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+    .login-msg.error { background: #fff0ef; color: #9d2720; border-color: #f1c6c3; }
+    .login-msg.success { background: #e9f8ef; color: #166c38; border-color: #bfe7cc; }
+    .login-msg[hidden] { display: none; }
+
+    /* ── Divider ───────────────────────────────────────────────── */
+    .login-divider {
+      border: none;
+      border-top: 1px solid #e4e8f0;
+      margin: 22px 0 0;
+    }
+
+    /* ── Responsive ────────────────────────────────────────────── */
+    @media (max-width: 480px) {
+      .login-card { border-radius: 12px; }
+    }
   </style>
 </head>
-<body>
-  <header class="topbar">
-    <div class="topbar-inner admin-wide">
-      <div class="brand">
-        <div class="brand-mark">
-          <img src="images/bsa-logo.png" alt="BSA logo" onerror="this.replaceWith(document.createTextNode('BSA'))">
-        </div>
-        <div>
-          <h1>BSA Admin Dashboard</h1>
-          <p>Administrative tools and student access management</p>
-        </div>
-      </div>
-      <div class="top-actions">
-        <button class="btn btn-gold adm-hidden" id="refreshAdmin" type="button">Refresh Records</button>
-        <button class="btn btn-light adm-hidden" id="signOutBtn" type="button">Sign Out</button>
-      </div>
+
+<body class="login-page">
+
+  <!-- ── Top bar ──────────────────────────────────────────────── -->
+  <header class="login-topbar" role="banner">
+    <div class="login-topbar-logo-box">
+      <img src="./images/bsa-logo.png" alt="" class="login-topbar-logo"
+           onerror="this.replaceWith(document.createTextNode('BSA'))">
+    </div>
+    <div class="login-topbar-copy">
+      <p class="login-topbar-name">Broussard Shooting Academy</p>
+      <p class="login-topbar-sub">Private Student Portal &bull; Online Prerequisite Access</p>
     </div>
   </header>
 
-  <main class="container container-wide">
+  <!-- ── Main content ─────────────────────────────────────────── -->
+  <main class="login-wrap" id="mainContent">
+    <div class="login-card" role="region" aria-labelledby="loginHeading">
 
-    <!-- ── Admin sign-in ─────────────────────────────────────── -->
-    <section class="panel content-card adm-login" id="loginPanel">
-      <h3>Admin sign-in</h3>
-      <form id="adminLoginForm">
-        <label for="adminEmail">Admin email</label>
-        <input id="adminEmail" type="email" autocomplete="username" required>
-        <label for="adminPassword">Password</label>
-        <input id="adminPassword" type="password" autocomplete="current-password" required>
-        <button class="btn btn-gold" type="submit" style="margin-top:16px;width:100%;">Sign In</button>
+      <!-- Brand -->
+      <div class="login-brand" aria-hidden="true">
+        <div class="login-brand-mark">
+          <img src="./images/bsa-logo.png" alt=""
+               onerror="this.replaceWith(document.createTextNode('BSA'))">
+        </div>
+        <div>
+          <p class="login-brand-name">BSA Student Portal</p>
+          <p class="login-brand-sub">Secure access to your training</p>
+        </div>
+      </div>
+
+      <!-- Heading -->
+      <h1 class="login-heading" id="loginHeading">Log in with your access code</h1>
+      <p class="login-desc">
+        Enter the email address you enrolled with and the access code your
+        instructor gave you.
+      </p>
+
+      <!-- Login form -->
+      <form id="loginForm" aria-labelledby="loginHeading" novalidate>
+
+        <!-- Email (required) -->
+        <div class="login-field">
+          <label class="login-label" for="studentEmail">
+            Email address
+          </label>
+          <input
+            id="studentEmail"
+            class="login-input"
+            type="email"
+            autocomplete="email"
+            placeholder="you@example.com"
+            inputmode="email"
+            required
+            aria-required="true"
+            aria-describedby="emailError"
+          />
+          <p
+            class="login-field-error"
+            id="emailError"
+            role="alert"
+            aria-live="polite"
+            hidden
+          ></p>
+        </div>
+
+        <!-- Access code (required) -->
+        <div class="login-field">
+          <label class="login-label" for="accessCode">
+            Access code
+          </label>
+          <input
+            id="accessCode"
+            class="login-input"
+            type="text"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            required
+            aria-required="true"
+            aria-describedby="accessCodeHint accessCodeError"
+          />
+          <p class="login-field-hint" id="accessCodeHint">
+            Your access code was provided by your instructor (e.g.,&nbsp;BSA-FULL-####).
+          </p>
+          <p
+            class="login-field-error"
+            id="accessCodeError"
+            role="alert"
+            aria-live="polite"
+            hidden
+          ></p>
+        </div>
+
+        <button
+          class="login-btn login-btn-gold"
+          id="loginBtn"
+          type="submit"
+          aria-describedby="loginStatusMsg"
+        >
+          Enter Student Portal
+        </button>
+
       </form>
-      <div id="loginError" class="notice bad adm-hidden adm-msg"></div>
-    </section>
 
-    <!-- ── Dashboard (after sign-in) ─────────────────────────── -->
-    <div id="dashboard" class="adm-hidden">
+      <!-- Status message (errors / success) -->
+      <p
+        id="loginStatusMsg"
+        class="login-msg"
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        hidden
+      ></p>
 
-      <section class="results-grid admin-results-grid">
-        <div class="panel result-card">
-          <small>Total Students</small>
-          <strong id="totalStudents">0</strong>
-        </div>
-        <div class="panel result-card">
-          <small>Confirmed Revenue</small>
-          <strong id="totalRevenue">$0</strong>
-        </div>
-        <div class="panel result-card">
-          <small>Active Students</small>
-          <strong id="activeStudents">0</strong>
-        </div>
-        <div class="panel result-card">
-          <small>Payment Not Confirmed</small>
-          <strong id="unverifiedCount">0</strong>
-        </div>
-      </section>
+      <hr class="login-divider" aria-hidden="true">
 
-      <div id="adminError" class="notice bad adm-hidden" style="margin-top:16px;"></div>
-      <div id="adminNotice" class="notice adm-hidden" style="margin-top:16px;"></div>
+      <a class="login-btn login-btn-blue" href="purchase.html">
+        Purchase / Request Access
+      </a>
 
-      <!-- Add student -->
-      <section class="panel content-card" style="margin-top:20px;">
-        <div class="section-head"><div>
-          <h3>Add Student / Issue Access Code</h3>
-          <p>PayPal, Cash and Waiver students can log in right away. "Not paid yet" students wait until you press <strong>Approve (pays later)</strong> or record their payment.</p>
-        </div></div>
-        <form class="adm-form" id="addStudentForm">
-          <div><label for="newName">Name</label><input id="newName" required></div>
-          <div><label for="newEmail">Email</label><input id="newEmail" type="email" required></div>
-          <div>
-            <label for="newTier">Tier</label>
-            <select id="newTier"><option value="FULL">FULL ($150)</option><option value="DISC">DISC ($100)</option></select>
-          </div>
-          <div>
-            <label for="newPayment">Payment</label>
-            <select id="newPayment">
-              <option value="paypal">PayPal — I see it in LIVE PayPal</option>
-              <option value="cash">Cash — received in person</option>
-              <option value="comp">Waiver — free (family, friend, hardship)</option>
-              <option value="pending">Not paid yet</option>
-            </select>
-          </div>
-          <div><button class="btn btn-gold" type="submit">Add &amp; Create Code</button></div>
-        </form>
-      </section>
-
-      <!-- Purchase requests -->
-      <section class="panel content-card" style="margin-top:20px;">
-        <div class="section-head"><div>
-          <h3>Purchase Requests</h3>
-          <p>People who used the "I've paid" form. Match them to a LIVE PayPal payment before adding them.</p>
-        </div></div>
-        <div class="table-wrap admin-table-wrap">
-          <table class="admin-table">
-            <thead><tr><th>Date</th><th>Name</th><th>Email</th><th>Phone</th><th>PayPal Ref</th><th>Notes</th><th>Status</th><th></th></tr></thead>
-            <tbody id="requestRows"><tr><td colspan="8">Loading…</td></tr></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Students -->
-      <section class="panel content-card" style="margin-top:20px;">
-        <div class="section-head"><div>
-          <h3>Student Dashboard</h3>
-          <p>Live portal records from Firestore.</p>
-        </div></div>
-        <div class="table-wrap admin-table-wrap">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th>Name</th><th>Email</th><th>Access Code</th><th>Tier</th><th>Status</th>
-                <th>Payment</th><th>Completed</th><th>Last Login</th><th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="adminRows"><tr><td colspan="9">Loading student records…</td></tr></tbody>
-          </table>
-        </div>
-      </section>
     </div>
   </main>
 
-  <script type="module" src="./admin.js?v=3"></script>
+  <script src="data.js"></script>
+
+  <script type="module">
+    // ── Element refs ────────────────────────────────────────────────────
+    const form            = document.getElementById("loginForm");
+    const emailInput      = document.getElementById("studentEmail");
+    const accessCodeInput = document.getElementById("accessCode");
+    const loginBtn        = document.getElementById("loginBtn");
+    const statusMsg       = document.getElementById("loginStatusMsg");
+    const codeError       = document.getElementById("accessCodeError");
+    const emailError      = document.getElementById("emailError");
+
+    // ── Message helpers ─────────────────────────────────────────────────
+    function showStatus(message, type = "error") {
+      statusMsg.textContent = message;
+      statusMsg.className   = `login-msg ${type}`;
+      statusMsg.removeAttribute("hidden");
+    }
+    function hideStatus() {
+      statusMsg.textContent = "";
+      statusMsg.setAttribute("hidden", "");
+    }
+    function showFieldError(element, errorEl, message) {
+      errorEl.textContent = message;
+      errorEl.removeAttribute("hidden");
+      element.setAttribute("aria-invalid", "true");
+      element.focus();
+    }
+    function clearFieldError(element, errorEl) {
+      errorEl.textContent = "";
+      errorEl.setAttribute("hidden", "");
+      element.removeAttribute("aria-invalid");
+    }
+    function setLoading(isLoading) {
+      loginBtn.disabled    = isLoading;
+      loginBtn.textContent = isLoading ? "Checking…" : "Enter Student Portal";
+      loginBtn.setAttribute("aria-busy", String(isLoading));
+    }
+
+    // ── Load the auth service defensively ───────────────────────────────
+    // Login genuinely needs app.js (Firestore auth). With a STATIC import,
+    // a failure to load app.js / firebase-config.js threw at module eval and
+    // left the form's submit handler unbound — a silently dead button. A
+    // guarded dynamic import lets us show a clear message instead.
+    let login, hasActiveSession, authReady = false;
+    try {
+      const app = await import("./app.js?v=7");
+      login            = app.login;
+      hasActiveSession = app.hasActiveSession;
+      authReady = typeof login === "function";
+    } catch (err) {
+      console.error("BSA Login: failed to load auth service (app.js).", err);
+    }
+
+    if (!authReady) {
+      showStatus("The login service is temporarily unavailable. Please refresh the page or try again shortly.");
+      setLoading(true);            // keep the submit button disabled
+      loginBtn.textContent = "Service Unavailable";
+      loginBtn.setAttribute("aria-busy", "false");
+    }
+
+    // ── Post-login routing ──────────────────────────────────────────────
+    function routeAfterLogin() {
+      const dest = sessionStorage.getItem("bsaConfirmed") === "true"
+        ? "dashboard.html"
+        : "confirmation.html";
+      window.location.href = dest;
+    }
+
+    // ── Auto-route for returning sessions ───────────────────────────────
+    // Only redirect if we have a stored session AND the record looks valid.
+    if (authReady) {
+      hasActiveSession()
+        .then((ok) => { if (ok) routeAfterLogin(); })
+        .catch((err) => console.warn("BSA Login: session check failed, staying on login.", err));
+    }
+
+    // ── Access code normalization (trim + uppercase on blur) ─────────────
+    accessCodeInput.addEventListener("blur", () => {
+      accessCodeInput.value = accessCodeInput.value.trim().toUpperCase();
+    });
+
+    // ── Clear field error on input ───────────────────────────────────────
+    accessCodeInput.addEventListener("input", () => {
+      clearFieldError(accessCodeInput, codeError);
+      hideStatus();
+    });
+    emailInput.addEventListener("input", () => {
+      clearFieldError(emailInput, emailError);
+      hideStatus();
+    });
+
+    // ── Form submit ──────────────────────────────────────────────────────
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!authReady) {
+        showStatus("The login service is temporarily unavailable. Please refresh the page or try again shortly.");
+        return;
+      }
+
+      hideStatus();
+      clearFieldError(accessCodeInput, codeError);
+      clearFieldError(emailInput, emailError);
+
+      const emailVal = emailInput.value.trim();
+      const codeVal  = accessCodeInput.value.trim().toUpperCase();
+
+      if (!emailVal || !emailVal.includes("@")) {
+        showFieldError(emailInput, emailError, "Please enter the email address you enrolled with.");
+        return;
+      }
+      if (!codeVal) {
+        showFieldError(accessCodeInput, codeError, "Please enter your access code.");
+        return;
+      }
+
+      setLoading(true);
+
+      try {
+        const result = await login(emailVal, codeVal);
+
+        if (!result.ok) {
+          showStatus(result.message || "Invalid access code. Please try again.");
+          setLoading(false);
+          accessCodeInput.setAttribute("aria-invalid", "true");
+          accessCodeInput.focus();
+          return;
+        }
+
+        showStatus("Access granted. Redirecting…", "success");
+        // A fresh login must always show the Training Standard confirmation.
+        // Clear any stale flag left in sessionStorage from a previous login so
+        // the confirmation reliably appears (it sets the flag again, then the
+        // user proceeds to the dashboard).
+        sessionStorage.removeItem("bsaConfirmed");
+        window.location.href = "confirmation.html";
+
+      } catch (err) {
+        console.error("BSA Login error:", err);
+        showStatus("Something went wrong. Please check your connection and try again.");
+        setLoading(false);
+      }
+    });
+  </script>
+
 </body>
 </html>
