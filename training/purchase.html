@@ -559,25 +559,28 @@
 
         <!-- ── Left: Info panel ──────────────────────────────── -->
         <aside class="pur-info" aria-label="How it works">
-          <span class="pur-eyebrow">Instant access</span>
+          <span class="pur-eyebrow" id="infoEyebrow">How enrollment works</span>
 
           <h1 class="pur-info-heading" id="purHeading">
-            Pay and get your access code on this page — instantly
+            Pay, then get your access code
           </h1>
 
-          <p class="pur-info-desc">
-            Pay below to enroll. The moment your payment goes through, your
-            access code appears right here on screen. Use that code and your
-            email to log in — no waiting on an email.
-          </p>
+          <!-- Manual mode steps (default) -->
+          <ol class="pur-steps" id="manualSteps">
+            <li>Click <strong>Pay $150 with PayPal or Card</strong>. It opens PayPal's secure checkout — no PayPal account required.</li>
+            <li>Come back to this page and fill in the short form with the <strong>same email</strong> you used to pay.</li>
+            <li>Once your payment shows up, your access code is sent to that email — usually the same day.</li>
+            <li>Log in with your email and access code.</li>
+          </ol>
 
-          <ul class="pur-helper-list" aria-label="Important notes">
-            <li>Pay with PayPal or a debit/credit card as a guest.</li>
-            <li>Your access code shows up on this page as soon as payment completes.</li>
-            <li>Write it down — then go to the login page and sign in with your email and that code.</li>
-          </ul>
+          <!-- Verified (instant) mode steps -->
+          <ol class="pur-steps" id="verifiedSteps" hidden>
+            <li>Pay below with PayPal or a debit/credit card as a guest.</li>
+            <li>The moment PayPal confirms your payment, your access code appears on this page.</li>
+            <li>Write it down, then log in with your email and that code.</li>
+          </ol>
 
-          <div class="pur-course-box" aria-label="Course and pricing details">
+          <div class="pur-course-box" aria-label="Course and pricing details" style="margin-top:16px;">
             <strong>Course:</strong> <span id="courseNameLabel">Broussard Shooting Academy</span><br>
             <strong>Price:</strong> <span id="coursePriceLabel">$150.00</span>
           </div>
@@ -585,46 +588,80 @@
 
         <!-- ── Right: Payment panel ──────────────────────────── -->
         <div class="pur-form-panel">
-          <h2 class="pur-form-heading" id="formHeading">Pay &amp; get your code</h2>
+          <h2 class="pur-form-heading" id="formHeading">Pay &amp; enroll</h2>
 
-          <!-- Config error banner — shown if pay-config.js fails to load -->
-          <div
-            id="configError"
-            class="pur-msg bad"
-            role="alert"
-            aria-live="assertive"
-            hidden
-          >
+          <div id="configError" class="pur-msg bad" role="alert" aria-live="assertive" hidden>
             Payment configuration failed to load. Please refresh the page or
             contact your instructor before paying.
           </div>
 
-          <!-- PayPal on-page buttons render here -->
-          <div id="paypal-button-container"></div>
+          <!-- ── MANUAL MODE ─────────────────────────────────────── -->
+          <div id="manualPanel" hidden>
+            <a class="pur-btn pur-btn-gold pur-btn-pay" id="payLinkBtn" href="#" target="_blank" rel="noopener">
+              Pay $150 with PayPal or Card
+            </a>
+            <p class="pur-pay-note">Opens PayPal's secure checkout in a new tab.</p>
 
-          <p class="pur-pay-note" id="payNote">
-            Pay with a debit or credit card as a guest — no PayPal account required.
-          </p>
-
-          <!-- Processing notice (shown briefly after approval) -->
-          <div id="payProcessing" class="pur-msg" hidden>
-            Payment received — creating your access code…
+            <div class="pur-after">
+              <h3 class="pur-after-title">After you pay, tell us who you are</h3>
+              <form id="requestForm" novalidate>
+                <!-- Spam trap: hidden from people, bots fill it in -->
+                <div style="position:absolute;left:-9999px;" aria-hidden="true">
+                  <label for="reqWebsite">Website</label>
+                  <input id="reqWebsite" type="text" tabindex="-1" autocomplete="off">
+                </div>
+                <div class="pur-form-grid">
+                  <div class="pur-field pur-field-full">
+                    <label class="pur-label" for="reqName">Full name<span class="pur-required-mark">*</span></label>
+                    <input class="pur-input" id="reqName" type="text" autocomplete="name" maxlength="120" required>
+                  </div>
+                  <div class="pur-field pur-field-full">
+                    <label class="pur-label" for="reqEmail">Email (same one you paid with)<span class="pur-required-mark">*</span></label>
+                    <input class="pur-input" id="reqEmail" type="email" autocomplete="email" inputmode="email" maxlength="200" required>
+                  </div>
+                  <div class="pur-field">
+                    <label class="pur-label" for="reqPhone">Phone<span class="pur-optional">(optional)</span></label>
+                    <input class="pur-input" id="reqPhone" type="tel" autocomplete="tel" maxlength="40">
+                  </div>
+                  <div class="pur-field">
+                    <label class="pur-label" for="reqRef">PayPal receipt / transaction ID<span class="pur-optional">(optional)</span></label>
+                    <input class="pur-input" id="reqRef" type="text" maxlength="80">
+                  </div>
+                  <div class="pur-field pur-field-full">
+                    <label class="pur-label" for="reqNotes">Notes<span class="pur-optional">(optional)</span></label>
+                    <textarea class="pur-textarea" id="reqNotes" maxlength="1000"></textarea>
+                  </div>
+                </div>
+                <div class="pur-actions">
+                  <button class="pur-btn pur-btn-gold" id="reqSubmit" type="submit">I've paid — send my access code</button>
+                </div>
+              </form>
+              <div id="reqMsg" class="pur-msg" role="status" aria-live="polite" hidden></div>
+            </div>
           </div>
 
-          <!-- SUCCESS: access code box (revealed after payment) -->
-          <div id="codeResult" class="pur-code-box" hidden>
-            <div class="pur-code-eyebrow">✓ Payment complete — you're enrolled</div>
-            <div class="pur-code-label">Your access code</div>
-            <div class="pur-code-value" id="codeValue">—</div>
-            <button type="button" class="pur-btn pur-btn-outline pur-code-copy" id="copyCodeBtn">Copy code</button>
-            <p class="pur-code-note">
-              Save this code now. Log in with <strong id="codeEmail">your email</strong>
-              and the code above. We've also saved it to your student record.
+          <!-- ── VERIFIED (INSTANT) MODE ─────────────────────────── -->
+          <div id="verifiedPanel" hidden>
+            <div id="paypal-button-container"></div>
+            <p class="pur-pay-note" id="payNote">
+              Pay with a debit or credit card as a guest — no PayPal account required.
             </p>
-            <a class="pur-btn pur-btn-gold" id="goLoginBtn" href="login.html">Go to Login →</a>
+            <div id="payProcessing" class="pur-msg" hidden>
+              Confirming your payment with PayPal — please don't close this page…
+            </div>
+            <div id="codeResult" class="pur-code-box" hidden>
+              <div class="pur-code-eyebrow">✓ Payment confirmed — you're enrolled</div>
+              <div class="pur-code-label">Your access code</div>
+              <div class="pur-code-value" id="codeValue">—</div>
+              <button type="button" class="pur-btn pur-btn-outline pur-code-copy" id="copyCodeBtn">Copy code</button>
+              <p class="pur-code-note">
+                Save this code now. Log in with <strong id="codeEmail">your email</strong>
+                and the code above.
+              </p>
+              <a class="pur-btn pur-btn-gold" id="goLoginBtn" href="login.html">Go to Login →</a>
+            </div>
           </div>
 
-          <!-- ERROR box -->
           <div id="payError" class="pur-msg bad" role="alert" hidden></div>
 
           <p class="pur-support" id="purSupport"></p>
@@ -642,230 +679,220 @@
     </div>
   </main>
 
-  <!-- data.js removed — unused on this page (no window.LESSONS needed) -->
-  <script src="pay-config.js"></script>
+  <script src="pay-config.js?v=7"></script>
 
   <script type="module">
-    // Browser-only PayPal checkout. On payment approval, the access code is
-    // generated and the student record is written straight to Firestore
-    // (same collection + format the admin dashboard uses), then shown on
-    // screen. No Cloud Function and no email needed.
-    //
-    // SECURITY NOTE: because provisioning happens in the browser, this is not
-    // tamper-proof. Periodically cross-check auto-created records (tagged
-    // source:"paypal-auto" with a paypalOrderId) against payments actually
-    // received in PayPal, and revoke any mismatch from the admin dashboard.
-    // The fully-verified version is the capturePayPalOrder Cloud Function.
-
-    import { db } from "./firebase-config.js";
-    import {
-      collection,
-      addDoc,
-      getDocs,
-      query,
-      where,
-      limit,
-      serverTimestamp,
-    } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
-
+    // Purchase page (secure version).
+    // The browser NEVER creates students or access codes anymore.
+    //   manual mode   → hosted PayPal link + short form; David issues the code
+    //                   after seeing the money in PayPal.
+    //   verified mode → PayPal buttons; the SERVER captures and confirms $150
+    //                   with PayPal, and only then returns an access code.
     const cfg = window.BSA_PAY_CONFIG;
     const $ = (id) => document.getElementById(id);
-    const configError = $("configError");
     const payError = $("payError");
-    const payProcessing = $("payProcessing");
 
     function showError(msg) {
       payError.textContent = msg;
       payError.removeAttribute("hidden");
     }
+    function hideError() {
+      payError.textContent = "";
+      payError.setAttribute("hidden", "");
+    }
 
     if (!cfg || typeof cfg !== "object") {
-      configError.removeAttribute("hidden");
+      $("configError").removeAttribute("hidden");
       console.error("BSA Purchase: window.BSA_PAY_CONFIG missing.");
     }
 
-    // ── Dynamic course name + price ────────────────────────────────────
-    if (cfg?.courseName) {
-      const nameLabel = $("courseNameLabel");
-      if (nameLabel) nameLabel.textContent = cfg.courseName;
-    }
+    // ── Course name + price ────────────────────────────────────────────
     const priceNum =
-      cfg && typeof cfg.coursePrice === "number" && isFinite(cfg.coursePrice)
-        ? cfg.coursePrice
-        : 150;
-    const priceStr = priceNum.toFixed(2);
+      cfg && typeof cfg.coursePrice === "number" && isFinite(cfg.coursePrice) ? cfg.coursePrice : 150;
     const currency = cfg?.currency || "USD";
-    const courseName = cfg?.courseName || "Broussard Shooting Academy";
-    {
-      const priceLabel = $("coursePriceLabel");
-      if (priceLabel) {
-        priceLabel.textContent = new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency,
-        }).format(priceNum);
-      }
-    }
+    if (cfg?.courseName) $("courseNameLabel").textContent = cfg.courseName;
+    $("coursePriceLabel").textContent = new Intl.NumberFormat("en-US", { style: "currency", currency }).format(priceNum);
 
-    // ── Support contact ────────────────────────────────────────────────
+    // ── Support contact (built safely, no innerHTML) ───────────────────
     const support = $("purSupport");
-    if (support && cfg) {
-      const bits = [];
-      if (cfg.supportEmail) bits.push(`<a href="mailto:${cfg.supportEmail}">${cfg.supportEmail}</a>`);
+    if (support && cfg && (cfg.supportEmail || cfg.supportPhone)) {
+      support.append("Questions about payment or activation? ");
+      if (cfg.supportEmail) {
+        const a = document.createElement("a");
+        a.href = "mailto:" + cfg.supportEmail;
+        a.textContent = cfg.supportEmail;
+        support.append(a);
+      }
+      if (cfg.supportEmail && cfg.supportPhone) support.append(" · ");
       if (cfg.supportPhone) {
-        const tel = String(cfg.supportPhone).replace(/[^0-9+]/g, "");
-        bits.push(`<a href="tel:${tel}">${cfg.supportPhone}</a>`);
-      }
-      if (bits.length) {
-        support.innerHTML = "Questions about payment or activation? " + bits.join(" &nbsp;·&nbsp; ");
+        const a = document.createElement("a");
+        a.href = "tel:" + String(cfg.supportPhone).replace(/[^0-9+]/g, "");
+        a.textContent = cfg.supportPhone;
+        support.append(a);
       }
     }
 
-    // ── Access code: EXACT format used by the admin dashboard ──────────
-    //   BSA-{TIER}-{NAME4}-{1234}   e.g. BSA-FULL-JOHN-4821
-    function generateAccessCode(tier = "FULL", name = "") {
-      const prefix = `BSA-${tier}`;
-      const cleanName =
-        (name || "STUDENT").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) || "STUD";
-      const random = Math.floor(1000 + Math.random() * 9000);
-      return `${prefix}-${cleanName}-${random}`;
+    async function postJson(url, body) {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {}),
+      });
+      let data = {};
+      try { data = await resp.json(); } catch { /* empty */ }
+      return { ok: resp.ok, data };
     }
 
-    // ── Write the student record (same shape as admin "Add Student") ───
-    async function provisionStudent({ name, email, accessCode, orderId }) {
-      return addDoc(collection(db, "portalStudents"), {
-        name: name || "",
-        email: (email || "").trim().toLowerCase(),
-        course: courseName,
-        price: priceNum,
-        paymentMethod: "PayPal",
-        paymentStatus: "paid",
-        paid: true,
-        portalStatus: "active",
-        status: "active",
-        accessCode,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        completedLessons: [],
-        progress: {},
-        totalQuizTimeSeconds: 0,
-        lastLoginAt: null,
-        lastEmailType: null,
-        lastEmailSentAt: null,
-        lastEmail7At: null,
-        lastEmail14At: null,
-        lastEmail30At: null,
-        inactiveEmailSent7: false,
-        inactiveEmailSent14: false,
-        inactiveEmailSent30: false,
-        // provenance — lets you tell auto sign-ups apart and cross-check
-        source: "paypal-auto",
-        paypalOrderId: orderId || null,
+    // =================================================================
+    // MANUAL MODE
+    // =================================================================
+    function initManual() {
+      $("manualPanel").removeAttribute("hidden");
+      const link = $("payLinkBtn");
+      if (cfg?.manualPayPalMeUrl) {
+        link.href = cfg.manualPayPalMeUrl;
+      } else {
+        link.setAttribute("hidden", "");
+        showError("The payment link isn't set up yet. Please contact your instructor to enroll.");
+      }
+
+      const form = $("requestForm");
+      const msg = $("reqMsg");
+      const btn = $("reqSubmit");
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        hideError();
+        msg.setAttribute("hidden", "");
+
+        const name = $("reqName").value.trim();
+        const email = $("reqEmail").value.trim();
+        if (!name) { $("reqName").setAttribute("aria-invalid", "true"); $("reqName").focus(); return showError("Please enter your full name."); }
+        if (!email.includes("@")) { $("reqEmail").setAttribute("aria-invalid", "true"); $("reqEmail").focus(); return showError("Please enter a valid email address."); }
+        $("reqName").removeAttribute("aria-invalid");
+        $("reqEmail").removeAttribute("aria-invalid");
+
+        btn.disabled = true;
+        btn.textContent = "Sending…";
+        try {
+          const { data } = await postJson(cfg.purchaseRequestUrl, {
+            name,
+            email,
+            phone: $("reqPhone").value.trim(),
+            paypalReference: $("reqRef").value.trim(),
+            notes: $("reqNotes").value.trim(),
+            website: $("reqWebsite").value,
+          });
+          if (!data.ok) throw new Error(data.message || "Request failed");
+          form.setAttribute("hidden", "");
+          msg.className = "pur-msg ok";
+          msg.textContent = data.message || "Thank you! Your access code will be sent once payment is confirmed.";
+          msg.removeAttribute("hidden");
+        } catch (err) {
+          console.error("Purchase request failed:", err);
+          btn.disabled = false;
+          btn.textContent = "I've paid — send my access code";
+          showError(
+            "We couldn't send your details just now. Your payment is safe — please email " +
+            (cfg?.supportEmail || "your instructor") + " with your name and PayPal receipt."
+          );
+        }
       });
     }
 
-    // Idempotency: if this PayPal order was already provisioned, reuse its code.
-    async function existingCodeForOrder(orderId) {
-      try {
-        const snap = await getDocs(
-          query(collection(db, "portalStudents"), where("paypalOrderId", "==", orderId), limit(1))
-        );
-        if (!snap.empty) return snap.docs[0].data().accessCode || null;
-      } catch (e) {
-        console.warn("Idempotency check failed (continuing):", e);
-      }
-      return null;
-    }
-
-    // ── Reveal the access code box ─────────────────────────────────────
+    // =================================================================
+    // VERIFIED (INSTANT) MODE
+    // =================================================================
     function showCode(code, email) {
       $("paypal-button-container").style.display = "none";
       $("payNote").style.display = "none";
-      payProcessing.setAttribute("hidden", "");
+      $("payProcessing").setAttribute("hidden", "");
       $("codeValue").textContent = code;
       if (email) $("codeEmail").textContent = email;
       $("codeResult").removeAttribute("hidden");
       $("copyCodeBtn").addEventListener("click", () => {
-        navigator.clipboard?.writeText(code).then(
-          () => { $("copyCodeBtn").textContent = "Copied ✓"; },
-          () => {}
-        );
+        navigator.clipboard?.writeText(code).then(() => { $("copyCodeBtn").textContent = "Copied ✓"; }, () => {});
       });
       $("codeResult").scrollIntoView({ behavior: "smooth", block: "center" });
     }
 
-    // ── Handle a completed payment ─────────────────────────────────────
-    async function onPaid(details, orderId) {
-      payProcessing.removeAttribute("hidden");
-      const payer = details?.payer || {};
-      const name = [payer.name?.given_name, payer.name?.surname].filter(Boolean).join(" ").trim();
-      const email = payer.email_address || "";
-
-      try {
-        // Don't double-provision on a refresh/replay.
-        const existing = await existingCodeForOrder(orderId);
-        if (existing) { showCode(existing, email); return; }
-
-        const accessCode = generateAccessCode("FULL", name);
-        await provisionStudent({ name, email, accessCode, orderId });
-        showCode(accessCode, email);
-      } catch (err) {
-        console.error("Provisioning failed:", err);
-        payProcessing.setAttribute("hidden", "");
-        showError(
-          "Your payment went through, but we couldn't auto-create your code. " +
-          "Please contact us at " + (cfg?.supportEmail || "your instructor") +
-          " with your payment confirmation and we'll set you up right away."
-        );
-      }
-    }
-
-    // ── Load the PayPal SDK with the client ID from config ─────────────
     function loadPayPalSdk(clientId) {
       return new Promise((resolve, reject) => {
         const s = document.createElement("script");
-        s.src =
-          "https://www.paypal.com/sdk/js?client-id=" +
-          encodeURIComponent(clientId) +
-          "&currency=" + encodeURIComponent(currency) +
-          "&enable-funding=card&components=buttons";
+        s.src = "https://www.paypal.com/sdk/js?client-id=" + encodeURIComponent(clientId) +
+          "&currency=" + encodeURIComponent(currency) + "&enable-funding=card&components=buttons";
         s.onload = resolve;
         s.onerror = () => reject(new Error("PayPal SDK failed to load"));
         document.head.appendChild(s);
       });
     }
 
-    async function initPayPal() {
-      const clientId = cfg?.payPalClientId;
-      if (!clientId) {
-        showError("Payment is not configured yet (missing PayPal Client ID). Please contact your instructor.");
-        return;
-      }
+    async function initVerified() {
+      $("verifiedPanel").removeAttribute("hidden");
+      $("manualSteps").setAttribute("hidden", "");
+      $("verifiedSteps").removeAttribute("hidden");
+      $("infoEyebrow").textContent = "Instant access";
+      $("purHeading").textContent = "Pay and get your access code on this page";
+      $("formHeading").textContent = "Pay & get your code";
+
       try {
-        await loadPayPalSdk(clientId);
+        await loadPayPalSdk(cfg.payPalClientId);
         window.paypal.Buttons({
           style: { layout: "vertical", color: "gold", shape: "rect", label: "pay" },
-          createOrder: (data, actions) =>
-            actions.order.create({
-              purchase_units: [
-                { description: courseName, amount: { value: priceStr, currency_code: currency } },
-              ],
-            }),
-          onApprove: async (data, actions) => {
-            const details = await actions.order.capture();
-            await onPaid(details, data.orderID);
+
+          // Server creates the order and sets the price.
+          createOrder: async () => {
+            const { ok, data } = await postJson(cfg.createOrderUrl);
+            if (!ok || !data.orderID) throw new Error("Could not start checkout.");
+            return data.orderID;
           },
+
+          // Server captures the money, confirms $150 with PayPal, then issues the code.
+          onApprove: async (data) => {
+            hideError();
+            $("payProcessing").removeAttribute("hidden");
+            try {
+              const result = await postJson(cfg.captureOrderUrl, { orderID: data.orderID });
+              if (result.data.alreadyProcessed) {
+                $("payProcessing").setAttribute("hidden", "");
+                showError(
+                  "This payment was already confirmed. If you didn't save your access code, email " +
+                  (cfg?.supportEmail || "your instructor") + " and we'll send it to the email you paid with."
+                );
+                return;
+              }
+              if (!result.ok || !result.data.success || !result.data.accessCode) {
+                throw new Error(result.data.error || "Payment not confirmed.");
+              }
+              showCode(result.data.accessCode, result.data.email);
+            } catch (err) {
+              console.error("Capture failed:", err);
+              $("payProcessing").setAttribute("hidden", "");
+              showError(
+                "We couldn't confirm your payment. If PayPal shows you were charged, email " +
+                (cfg?.supportEmail || "your instructor") +
+                " with order number " + data.orderID + " and we'll set you up right away."
+              );
+            }
+          },
+
           onError: (err) => {
             console.error("PayPal error:", err);
-            showError("There was a problem starting checkout. Please refresh and try again.");
+            showError("There was a problem with checkout. Please refresh and try again.");
           },
         }).render("#paypal-button-container");
       } catch (err) {
         console.error(err);
-        showError("Could not load the payment buttons. Please refresh the page or contact your instructor.");
+        // Fall back to the payment link so students are never stuck.
+        $("verifiedPanel").setAttribute("hidden", "");
+        $("verifiedSteps").setAttribute("hidden", "");
+        $("manualSteps").removeAttribute("hidden");
+        initManual();
       }
     }
 
-    initPayPal();
+    if (cfg?.checkoutMode === "verified") initVerified();
+    else initManual();
   </script>
 
 </body>
