@@ -22,8 +22,15 @@
  *   manualPayPalMeUrl — your PayPal business payment link (amount baked in)
  *   createOrderUrl    — Cloud Function for PayPal order creation
  *   captureOrderUrl   — Cloud Function for PayPal order capture
- *   env               — "production" | "development"
- *                       swap to development for sandbox/staging testing
+ *   checkoutMode      — "manual"   : student pays with the PayPal link, fills
+ *                                    in a short form, you send the code after
+ *                                    you SEE the money in PayPal. (SAFE DEFAULT)
+ *                       "verified" : on-page Pay buttons; the server confirms
+ *                                    the money with PayPal, then shows the code.
+ *                       "verified" only turns on when payPalEnv is "live" AND
+ *                       a real LIVE client ID is pasted below. Otherwise the
+ *                       page quietly stays in "manual". A sandbox ID can never
+ *                       hand out access again.
  * =============================================================
  */
 
@@ -54,19 +61,29 @@
 
   /**
    * PayPal JavaScript SDK Client ID (PUBLIC — safe to expose in the browser).
-   * Used by purchase.html to render the on-page Pay buttons that report
-   * payment completion so the access code can be created instantly.
+   * Only used when checkoutMode is "verified".
    *
-   * ⚠ This is currently your SANDBOX client ID (for testing). When you're
-   * ready for real payments, go to developer.paypal.com → switch to LIVE →
-   * your "BSA WEBSITE" app → copy the LIVE Client ID and paste it here,
-   * then set payPalEnv to "live".
+   * The old SANDBOX client ID was removed on purpose — it is what let a test
+   * payment create a real access code. To turn on instant checkout:
+   *   developer.paypal.com → switch to LIVE → "BSA WEBSITE" app → copy the
+   *   LIVE Client ID → paste below → set checkoutMode to "verified".
+   * The server functions must use the SAME live app's Client ID + Secret.
    *
    * NEVER put the Secret key here — the browser never needs it.
    */
-  var payPalClientId =
-    "Ac2cNxCwlVaH1l_t0ohmJ3b1N-IPvBzJqQyK5OcXej3XFCH3hd4LXuIzHaYeilDLwb1DGK2NtDpzlLDP";
-  var payPalEnv = "sandbox"; // "sandbox" while testing, "live" for real money
+  var payPalClientId = "PASTE_LIVE_CLIENT_ID_HERE";
+  var payPalEnv = "live";          // real money only
+  var checkoutMode = "manual";     // "manual" (safe default) or "verified"
+
+  var liveReady =
+    payPalEnv === "live" &&
+    typeof payPalClientId === "string" &&
+    payPalClientId.length > 20 &&
+    payPalClientId.indexOf("PASTE_") !== 0;
+  if (checkoutMode === "verified" && !liveReady) {
+    console.warn("BSA pay-config: live PayPal not configured — using manual checkout.");
+    checkoutMode = "manual";
+  }
 
   window.BSA_PAY_CONFIG = Object.freeze({
 
@@ -96,28 +113,28 @@
     /** PayPal SDK Client ID (public) — used for the on-page Pay buttons. */
     payPalClientId: payPalClientId,
 
-    /** "sandbox" (testing) or "live" (real payments). */
+    /** Always "live" now. */
     payPalEnv: payPalEnv,
 
+    /** "manual" or "verified" (see EDITING GUIDE at top). */
+    checkoutMode: checkoutMode,
+
+    /** Cloud Function that saves the "I paid / enroll me" form. */
+    purchaseRequestUrl: "https://us-central1-bsa-training-admin.cloudfunctions.net/submitPurchaseRequest",
+
     /**
-     * Firebase Cloud Function: creates a PayPal order.
-     * Must validate Firebase Auth token server-side before processing.
-     * Currently unused by purchase.html — reserved for PayPal SDK integration.
+     * Firebase Cloud Function: creates a PayPal order (server sets the price).
+     * Used in "verified" mode.
      */
     createOrderUrl: "https://us-central1-bsa-training-admin.cloudfunctions.net/createPayPalOrder",
 
     /**
-     * Firebase Cloud Function: captures an approved PayPal order.
-     * Must validate Firebase Auth token server-side before processing.
-     * Currently unused by purchase.html — reserved for PayPal SDK integration.
+     * Firebase Cloud Function: captures the payment, confirms $150 with
+     * PayPal, THEN creates the access code. Used in "verified" mode.
      */
     captureOrderUrl: "https://us-central1-bsa-training-admin.cloudfunctions.net/capturePayPalOrder",
 
-    /**
-     * Environment flag.
-     * Switch to "development" when testing against a staging Firebase
-     * project or a PayPal sandbox account.
-     */
+    /** Environment flag. */
     env: "production"
 
   });
