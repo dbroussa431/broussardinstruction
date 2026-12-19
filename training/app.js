@@ -1,20 +1,53 @@
-import { db } from "./firebase-config.js";
+// app.js — BSA Student Portal (secure version)
+// Same features and function names as before. What changed:
+//   * Login: email + access code are checked by the server (studentLogin
+//     Cloud Function). The browser never downloads anyone's record to compare.
+//   * After login the student is signed in to Firebase, so the database
+//     only lets them see and update THEIR OWN record.
+import { db, auth } from "./firebase-config.js";
 import {
-  collection,
-  getDocs,
-  query,
-  where,
-  limit,
   doc,
   getDoc,
-  addDoc,
   updateDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+import {
+  signInWithCustomToken,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 
 const CURRENT_STUDENT_KEY = "bsaPortalCurrentStudent";
 const ACTIVE_QUIZ_KEY = "bsaPortalActiveQuiz";
 const PASSING_SCORE = 80;
+
+// Cloud Functions address for this Firebase project.
+const FUNCTIONS_BASE = "https://us-central1-bsa-training-admin.cloudfunctions.net";
+
+// Firebase remembers the signed-in student between page loads. This waits
+// until Firebase has finished checking, so we never ask too early.
+const authStateKnown = new Promise((resolve) => {
+  const stop = onAuthStateChanged(auth, () => {
+    stop();
+    resolve();
+  });
+});
+
+async function signedInStudentId() {
+  await authStateKnown;
+  return auth.currentUser ? auth.currentUser.uid : null;
+}
+
+async function postJson(path, body) {
+  const resp = await fetch(`${FUNCTIONS_BASE}/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  let data = {};
+  try { data = await resp.json(); } catch { /* empty body */ }
+  return { status: resp.status, data };
+}
 
 function getLessons() {
   return Array.isArray(window.LESSONS) ? window.LESSONS : [];
@@ -187,38 +220,21 @@ async function login(email, code) {
   }
 
   try {
-    const qref = query(
-      collection(db, "portalStudents"),
-      where("email", "==", cleanEmail),
-      limit(10)
-    );
-    const snapshot = await getDocs(qref);
-
-    if (snapshot.empty) {
-      return { ok: false, message: "No student record was found for that email." };
+    // 1) Server checks email + code (and locks out after too many tries).
+    const { data } = await postJson("studentLogin", { email: cleanEmail, code: cleanCode });
+    if (!data.ok || !data.token) {
+      return { ok: false, message: data.message || "Email and access code do not match." };
     }
 
-    const match = snapshot.docs.find((studentDoc) => {
-      const data = studentDoc.data() || {};
-      return normalizeAccessCode(data.accessCode || "") === cleanCode;
-    });
-
-    if (!match) {
-      return { ok: false, message: "Email and access code do not match." };
+    // 2) Sign in as this student, then load ONLY their own record.
+    await signInWithCustomToken(auth, data.token);
+    const snap = await getDoc(doc(db, "portalStudents", auth.currentUser.uid));
+    if (!snap.exists()) {
+      await signOut(auth);
+      return { ok: false, message: "No student record was found." };
     }
 
-    const status = normalizeStatus(match.data().status || "active");
-    if (status !== "active") {
-      return { ok: false, message: "This portal access is not active yet." };
-    }
-
-    const student = cacheStudent({ id: match.id, ...match.data() });
-
-    await updateDoc(doc(db, "portalStudents", student.id), {
-      lastLoginAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-
+    const student = cacheStudent({ id: snap.id, ...snap.data() });
     return { ok: true, student };
   } catch (error) {
     console.error("Login failed:", error);
@@ -235,6 +251,19 @@ async function login(email, code) {
 
 function logout() {
   clearCurrentStudent();
+  return signOut(auth).catch(() => {});
+}
+
+// True only if this browser is really signed in as the cached student.
+async function hasActiveSession() {
+  const current = getCurrentStudent();
+  if (!current?.id || current.status !== "active") return false;
+  const uid = await signedInStudentId();
+  if (uid !== current.id) {
+    clearCurrentStudent();
+    return false;
+  }
+  return true;
 }
 
 function requireLogin() {
@@ -243,12 +272,24 @@ function requireLogin() {
     window.location.href = "login.html";
     return null;
   }
+  // Background double-check: the saved session must match a real sign-in.
+  hasActiveSession().then((ok) => {
+    if (!ok) window.location.href = "login.html";
+  });
   return student;
 }
 
 async function refreshCurrentStudentFromFirestore() {
   const current = getCurrentStudent();
   if (!current?.id) return null;
+
+  // Old saved session from before the secure login (or signed out): send
+  // them back to log in once with email + code.
+  const uid = await signedInStudentId();
+  if (uid !== current.id) {
+    clearCurrentStudent();
+    return null;
+  }
 
   try {
     const snap = await getDoc(doc(db, "portalStudents", current.id));
@@ -264,7 +305,12 @@ async function refreshCurrentStudentFromFirestore() {
     return cacheStudent(student);
   } catch (error) {
     console.error("Refresh failed:", error);
-    return current;
+    // Access was turned off for this record — end the session.
+    if (String(error?.code || error?.message || "").includes("permission")) {
+      clearCurrentStudent();
+      return null;
+    }
+    return current; // temporary network problem: keep working
   }
 }
 
@@ -272,7 +318,11 @@ async function updateStudentProgress(lessonId, patch = {}) {
   const student = getCurrentStudent();
   if (!student?.id) throw new Error("No active student session.");
 
-  const refreshed = (await refreshCurrentStudentFromFirestore()) || student;
+  const refreshed = await refreshCurrentStudentFromFirestore();
+  if (!refreshed) {
+    window.location.href = "login.html";
+    throw new Error("Session ended. Please log in again.");
+  }
   const existing = freshProgressForLesson(refreshed.progress?.[lessonId] || {});
   const merged = {
     ...existing,
@@ -484,42 +534,19 @@ async function submitPurchaseRequest(form = {}) {
   if (!email || !email.includes("@")) return { ok: false, message: "Please enter a valid email address." };
 
   try {
-    const existingSnap = await getDocs(query(collection(db, "portalStudents"), where("email", "==", email), limit(5)));
-    if (!existingSnap.empty) {
-      const found = existingSnap.docs[0];
-      await updateDoc(doc(db, "portalStudents", found.id), {
-        name,
-        phone,
-        notes,
-        course,
-        price,
-        paymentMethod: "PayPal",
-        paymentStatus: "pending",
-        updatedAt: serverTimestamp()
-      });
-      return { ok: true, message: "We found your student record and marked it for payment review." };
-    }
-
-    await addDoc(collection(db, "portalStudents"), {
-      name,
-      email,
-      phone,
-      notes,
-      course,
-      price,
-      paymentMethod: "PayPal",
-      paymentStatus: "pending",
-      paid: false,
-      status: "locked",
-      tier: "FULL",
-      accessCode: "",
-      progress: {},
-      completedLessons: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: serverTimestamp()
+    // Saved by the server into a separate review list. It can no longer
+    // change an existing student's record.
+    const { data } = await postJson("submitPurchaseRequest", {
+      name, email, phone, notes, course, price,
+      paypalReference: String(form.paypalReference || "").trim()
     });
-
-    return { ok: true, message: "Purchase request saved. Once payment is verified, your portal access will be activated and your access code will be issued." };
+    if (!data.ok) {
+      return { ok: false, message: data.message || "Could not save your purchase request right now." };
+    }
+    return {
+      ok: true,
+      message: data.message || "Purchase request saved. Once payment is verified, your access code will be issued."
+    };
   } catch (error) {
     console.error("Purchase request failed:", error);
     return { ok: false, message: "Could not save your purchase request right now." };
@@ -531,6 +558,7 @@ const api = {
   PASSING_SCORE,
   login,
   logout,
+  hasActiveSession,
   requireLogin,
   getCurrentStudent,
   clearCurrentStudent,
@@ -567,6 +595,7 @@ export {
   PASSING_SCORE,
   login,
   logout,
+  hasActiveSession,
   requireLogin,
   getCurrentStudent,
   clearCurrentStudent,
