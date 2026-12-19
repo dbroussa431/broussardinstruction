@@ -33,7 +33,9 @@
     .missed-list .your { color:#9f2a24; } .missed-list .right { color:#16673a; }
     @media (max-width: 720px) { .detail-summary { grid-template-columns: 1fr 1fr; } }
     .admin-page { max-width: 1600px; }
-    .col-access { width: 130px; }
+    .col-access { width: 170px; }
+    .admin-table .status-pill { white-space: nowrap; }
+    .admin-table td .status-pill + .status-pill { margin-top: 6px; }
     .access-sub { display:block; margin-top:4px; font-size:.76rem; color:#65748c; }
     .check-row { display:flex; gap:8px; align-items:flex-start; font-weight:700; color:#30476f; }
     .check-row input { width:auto; margin-top:3px; }
@@ -143,7 +145,7 @@
 
     .admin-table {
       width: 100%;
-      min-width: 2250px;
+      min-width: 2480px;
       border-collapse: collapse;
       background: #fff;
       border-radius: 16px;
@@ -205,11 +207,11 @@
     .col-attempts { width: 85px; }
     .col-time { width: 115px; }
     .col-progress { width: 95px; }
-    .col-course-status { width: 120px; }
+    .col-course-status { width: 160px; }
     .col-final { width: 120px; }
     .col-activity { width: 160px; }
     .col-email-status { width: 145px; }
-    .col-actions { width: 180px; }
+    .col-actions { width: 300px; }
 
     .mini-actions {
       display: flex;
