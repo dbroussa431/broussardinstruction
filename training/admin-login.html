@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
 <title>BSA Admin Login</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -12,40 +14,104 @@
 <div class="panel content-card">
   <h2>Admin Login</h2>
 
-  <div class="field">
-    <label>Username</label>
-    <input id="adminUser">
-  </div>
+  <form id="adminLoginForm" novalidate>
+    <div class="field">
+      <label for="adminUser">Admin email</label>
+      <input id="adminUser" type="email" autocomplete="username" required>
+    </div>
 
-  <div class="field">
-    <label>Password</label>
-    <input id="adminPass" type="password">
-  </div>
+    <div class="field">
+      <label for="adminPass">Password</label>
+      <input id="adminPass" type="password" autocomplete="current-password" required>
+    </div>
 
-  <button class="btn btn-blue" id="loginBtn">Login</button>
+    <button class="btn btn-blue" id="loginBtn" type="submit">Login</button>
+  </form>
+
+  <p style="margin-top:12px;">
+    <a href="#" id="forgotLink">Forgot password?</a>
+  </p>
 
   <div id="loginError" class="notice warn hidden"></div>
 </div>
 
 </main>
 
-<script>
-const ADMIN_USER = "admin";
-const ADMIN_PASS = "BSA-2274";
+<script type="module">
+// Admin sign-in is checked by Firebase (Google's servers), not by this page.
+// No username or password is stored in this file — viewing the page source
+// reveals nothing. The database rules only let the one admin account in.
+import { auth } from "./firebase-config.js";
+import {
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  onAuthStateChanged,
+  signOut
+} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 
-document.getElementById("loginBtn").onclick = () => {
-  const u = document.getElementById("adminUser").value;
-  const p = document.getElementById("adminPass").value;
+// The ONE admin account. (The database rules enforce this too — this check
+// just gives a clear message instead of an empty dashboard.)
+const ADMIN_UID = "k04FGM8OebYeWOoIwSTzVWBH4xF2";
 
-  if (u === ADMIN_USER && p === ADMIN_PASS) {
-    localStorage.setItem("bsa_admin_auth", "true");
+const $ = (id) => document.getElementById(id);
+const err = $("loginError");
+function showMsg(text) {
+  err.textContent = text;
+  err.classList.remove("hidden");
+}
+
+// Remove the old "logged in" flag from the previous version of this page.
+localStorage.removeItem("bsa_admin_auth");
+
+// Already signed in as admin? Go straight to the dashboard.
+onAuthStateChanged(auth, (user) => {
+  if (user && user.uid === ADMIN_UID) {
     window.location.href = "admin.html";
-  } else {
-    const err = document.getElementById("loginError");
-    err.textContent = "Invalid credentials";
-    err.classList.remove("hidden");
   }
-};
+});
+
+$("adminLoginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  err.classList.add("hidden");
+  const email = $("adminUser").value.trim();
+  const pass = $("adminPass").value;
+  if (!email || !pass) return showMsg("Enter your admin email and password.");
+
+  $("loginBtn").disabled = true;
+  $("loginBtn").textContent = "Checking…";
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email, pass);
+    $("adminPass").value = "";
+    if (cred.user.uid !== ADMIN_UID) {
+      await signOut(auth);
+      showMsg("This account is not the BSA admin account.");
+      $("loginBtn").disabled = false;
+      $("loginBtn").textContent = "Login";
+      return;
+    }
+    window.location.href = "admin.html";
+  } catch (e2) {
+    console.error(e2);
+    showMsg(String(e2?.code || "").includes("too-many-requests")
+      ? "Too many attempts. Wait a few minutes and try again."
+      : "Invalid credentials");
+    $("loginBtn").disabled = false;
+    $("loginBtn").textContent = "Login";
+  }
+});
+
+$("forgotLink").addEventListener("click", async (e) => {
+  e.preventDefault();
+  const email = $("adminUser").value.trim();
+  if (!email) return showMsg("Type your admin email above first, then click Forgot password.");
+  try {
+    await sendPasswordResetEmail(auth, email);
+  } catch (e2) {
+    console.error(e2);
+  }
+  // Same message either way, so the page never reveals which emails exist.
+  showMsg("If that email is the admin account, a reset link is on its way.");
+});
 </script>
 
 </body>
