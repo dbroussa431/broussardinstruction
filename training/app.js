@@ -77,6 +77,8 @@ function freshProgressForLesson(existing = {}) {
     lastLessonVisited: Number(existing.lastLessonVisited || 0),
     totalQuizTimeSeconds: Number(existing.totalQuizTimeSeconds || 0),
     lastActivityAt: existing.lastActivityAt || null,
+    stage: String(existing.stage || ""),                 // tracking.js — keep it
+    activeSeconds: Number(existing.activeSeconds || 0),  // tracking.js — keep it
 
     // Final evaluation support
     criticalFail: !!existing.criticalFail,
@@ -324,10 +326,14 @@ async function updateStudentProgress(lessonId, patch = {}) {
     throw new Error("Session ended. Please log in again.");
   }
   const existing = freshProgressForLesson(refreshed.progress?.[lessonId] || {});
+  // Time is ADDED to the freshly loaded total (not a stale copy), so seconds
+  // counted by tracking.js while the student worked are never overwritten.
+  const { addQuizTimeSeconds = 0, ...cleanPatch } = patch;
   const merged = {
     ...existing,
-    ...patch,
-    lastLessonVisited: Number(patch.lastLessonVisited || lessonId || existing.lastLessonVisited || 0),
+    ...cleanPatch,
+    totalQuizTimeSeconds: Number(existing.totalQuizTimeSeconds || 0) + Math.max(0, Number(addQuizTimeSeconds) || 0),
+    lastLessonVisited: Number(cleanPatch.lastLessonVisited || lessonId || existing.lastLessonVisited || 0),
     lastActivityAt: new Date().toISOString()
   };
 
@@ -380,7 +386,7 @@ async function recordQuizResult(lessonId, score, details, totalQuizTimeSeconds =
     quizPassed: passed,
     quizDetails: Array.isArray(details) ? details : [],
     completedAt: new Date().toISOString(),
-    totalQuizTimeSeconds: Number(current.totalQuizTimeSeconds || 0) + Number(totalQuizTimeSeconds || 0),
+    addQuizTimeSeconds: Number(totalQuizTimeSeconds || 0),
     lastLessonVisited: Number(lessonId),
 
     // Final evaluation support
@@ -400,7 +406,7 @@ async function setLessonQuizPassed(lessonId, score = PASSING_SCORE, details = []
     quizPassed: true,
     quizDetails: Array.isArray(details) ? details : [],
     completedAt: new Date().toISOString(),
-    totalQuizTimeSeconds: Number(getLessonProgress(lessonId).totalQuizTimeSeconds || 0) + Number(totalQuizTimeSeconds || 0),
+    addQuizTimeSeconds: Number(totalQuizTimeSeconds || 0),
     lastLessonVisited: Number(lessonId),
 
     criticalFail: false,
